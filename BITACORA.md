@@ -8,6 +8,18 @@ Uso interno. Se actualiza con cada cambio relevante (lo más nuevo arriba).
 
 ---
 
+## 📍 DÓNDE ESTAMOS PARADOS (al 30/12/2026)
+
+- **Código:** todo mergeado en `main` (PRs #1 a #11), sin PRs abiertos. Último cambio de código: 20/10.
+- **Entrega:** falta confirmar si el `.exe` del gym ya se rearmó con los cambios de octubre
+  (vencimiento en pantalla, logo fijo, notas visibles).
+- **Funciona:** socios, pagos, planes, pantalla del DNI, puerta HID, notas, backup, CSV.
+- **No existe todavía:** monto cobrado en los pagos, historial de accesos, borrar/corregir un pago,
+  tests automáticos.
+- **Sigue:** resolver los pendientes de la auditoría (sección "Pendientes"), empezando por los 🔴.
+
+---
+
 ## ✅ CHECKLIST ANTES DE CODEAR (cuando Maxi dice "leé la bitácora")
 
 **1. Ramas y `main`**
@@ -99,6 +111,15 @@ calculada por mes exacto), `planes`.
 ---
 
 ## Historial de cambios
+
+### 2026-12-30 — Auditoría general (sin cambios de código)
+rama `claude/stoic-sagan-fkm5b3`
+- **Pedido de Maxi:** poner al día la bitácora y revisar si venimos trabajando bien.
+- Se leyó todo el código y se reprodujeron los errores en una copia temporal. Resultado en "Pendientes".
+- **Archivos:** `BITACORA.md`.
+- **Probado** (Linux + Xvfb, Python 3.12, base de prueba): lo marcado "reproducido" en Pendientes.
+  Con 400 socios la lista se refresca en 0,2 s: no hay problema de velocidad.
+  **No probado:** Windows, el `.exe`, el relé real, dos monitores.
 
 ### 2026-10-20 — La nota del socio se ve en la pantalla del DNI
 rama `claude/youthful-mendel-ngjxmr` (rehecha desde `main` después de los PRs #9 y #10)
@@ -195,7 +216,43 @@ rama `claude/youthful-mendel-ngjxmr`
 
 ## Pendientes / ideas
 
+Salieron de la auditoría del 30/12/2026. "Reproducido" = se vio fallar; "leído" = se deduce del código.
+
+**🔴 Afectan el uso diario**
+1. **La ficha del socio abre con el plan vacío** (reproducido). Al guardar dice "Plan requerido" y hay que
+   volver a elegirlo; en un alta también. Causa: `var_plan` en `_form_socio` es local y Python la descarta
+   al terminar la función. Al arreglarlo, resolver junto el caso de plan desactivado: hoy no está en
+   la lista y el código caería en el primer plan.
+2. **Cambiar el DNI en la ficha no se guarda**, pero dice "Socio actualizado" (reproducido).
+   `editar_socio()` no recibe el DNI.
+3. **La pantalla le borra el DNI al que sigue** (reproducido). Si empieza a tipear con el cartel anterior
+   todavía visible (5,5 s, o 9 s con nota), al vencer el tiempo se limpia el campo.
+4. **Un pago mal cargado no se puede borrar ni corregir** (leído), y se acepta cualquier fecha: un pago
+   con año 2062 da acceso hasta 2062 (reproducido).
+5. **Si se cierra el panel con la puerta abierta, el relé puede quedar abierto** (leído, falta probar con
+   el relé) hasta volver a iniciar. `on_cerrar()` no llama a `puerta.cerrar()`.
+
+**🟡 Confunden o molestan**
+6. La columna "Vence" (Socios, Pagos y CSV) usa el último pago cargado y no el vencimiento más lejano:
+   puede mostrar una fecha distinta a la que ve el socio (reproducido).
+7. Cuando la pantalla del DNI vuelve a espera le saca el foco al panel: si están escribiendo, lo que
+   sigue va al campo DNI (reproducido).
+8. "Verificar conexión" prueba solo el path viejo, no VID+PID: puede dar error con la puerta andando
+   (reproducido con relé simulado).
+9. "Probar pantalla → Socio al día" **abre la puerta de verdad** (reproducido) y el texto no lo avisa.
+10. Si falla el backup automático al arrancar, no avisa (leído). Además queda en el mismo disco de la
+    notebook: si se rompe, se pierde todo.
+11. Fecha de nacimiento sin ceros (`1990-3-5`) se acepta, pero no sale en cumpleaños (reproducido).
+12. Al reactivar un socio, la nota nueva hereda el 👁/🔒 de la anterior (reproducido).
+
+**⚪ Limpieza**
 - README desactualizado en la parte de la puerta (habla de COM/pyserial; hoy es HID por VID+PID).
+- `relay_test.py` es para relés COM: no sirve para el relé HID actual.
+- `_simular_cartel` está definida dos veces en `ui/panel_admin.py` (la primera está vacía).
+
+**❓ A definir con el cliente**
+- Renovar antes de tiempo hace perder días: vence el 10/01, paga el 30/12 → queda al 30/01 y no al 10/02.
+  ¿Se cuenta desde el día de pago o desde el vencimiento?
 
 ---
 
