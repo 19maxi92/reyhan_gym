@@ -15,6 +15,8 @@ else:
 DB_PATH    = os.path.join(_BASE, "gym.db")
 BACKUP_DIR = "C:/backup_gym"
 
+MAX_DIAS_ADELANTO = 60  # cuánto se puede adelantar la fecha de un pago
+
 
 def get_conn():
     conn = sqlite3.connect(DB_PATH)
@@ -146,17 +148,29 @@ def reactivar_socio(socio_id, nombre, apellido, celular, plan_id,
     conn.close()
 
 
-def editar_socio(socio_id, nombre, apellido, celular, plan_id,
+def editar_socio(socio_id, dni, nombre, apellido, celular, plan_id,
                  fecha_nacimiento=None, email=None, observaciones=None):
+    """Retorna (ok, mensaje). Falla si el DNI ya es de otro socio (activo o de baja)."""
     conn = get_conn()
-    conn.execute("""
-        UPDATE socios SET nombre=?, apellido=?, celular=?, plan_id=?,
-            fecha_nacimiento=?, email=?, observaciones=?
-        WHERE id=?
-    """, (nombre.strip(), apellido.strip(), celular, plan_id,
-          fecha_nacimiento, email, observaciones, socio_id))
-    conn.commit()
-    conn.close()
+    try:
+        conn.execute("""
+            UPDATE socios SET dni=?, nombre=?, apellido=?, celular=?, plan_id=?,
+                fecha_nacimiento=?, email=?, observaciones=?
+            WHERE id=?
+        """, (dni, nombre.strip(), apellido.strip(), celular, plan_id,
+              fecha_nacimiento, email, observaciones, socio_id))
+        conn.commit()
+        return True, "Socio actualizado."
+    except sqlite3.IntegrityError:
+        otro = conn.execute(
+            "SELECT nombre, apellido, activo FROM socios WHERE dni=?", (dni,)
+        ).fetchone()
+        if not otro:
+            return False, "No se pudo guardar el socio."
+        baja = "" if otro["activo"] else " (dado de baja)"
+        return False, f"El DNI {dni} ya es de {otro['apellido']}, {otro['nombre']}{baja}."
+    finally:
+        conn.close()
 
 
 def set_observaciones(socio_id, texto, visible=True):
@@ -249,6 +263,22 @@ def verificar_acceso(dni):
 
 # ─── PAGOS ─────────────────────────────────────────────────────────────────────
 
+def validar_fecha_pago(texto):
+    """
+    Retorna (fecha 'AAAA-MM-DD', None) o (None, mensaje de error).
+    Se permite adelantar la fecha hasta MAX_DIAS_ADELANTO; más que eso es un error de tipeo
+    (un pago con año 2062 daba acceso hasta 2062).
+    """
+    try:
+        fecha = datetime.strptime(texto.strip(), "%Y-%m-%d").date()
+    except ValueError:
+        return None, "La fecha de pago debe ser AAAA-MM-DD (ej: 2026-04-23)."
+    if (fecha - date.today()).days > MAX_DIAS_ADELANTO:
+        return None, (f"La fecha de pago {fecha.strftime('%d/%m/%Y')} está muy adelantada "
+                      f"(máximo {MAX_DIAS_ADELANTO} días). Revisá el año y el mes.")
+    return fecha.strftime("%Y-%m-%d"), None
+
+
 def registrar_pago(socio_id, fecha_pago=None, meses=1):
     if not fecha_pago:
         fecha_pago = date.today().strftime("%Y-%m-%d")
@@ -271,6 +301,14 @@ def get_pagos_socio(socio_id):
     """, (socio_id,)).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+def borrar_pago(pago_id):
+    """Borra un pago mal cargado. El vencimiento del socio sale de los pagos que quedan."""
+    conn = get_conn()
+    conn.execute("DELETE FROM pagos WHERE id = ?", (pago_id,))
+    conn.commit()
+    conn.close()
 
 
 # ─── PLANES ────────────────────────────────────────────────────────────────────

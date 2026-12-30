@@ -75,6 +75,7 @@ class ControlPuerta:
     def __init__(self):
         self.cfg   = cargar_config()
         self._lock = threading.Lock()
+        self._saliendo = threading.Event()  # corta la espera con la puerta abierta al salir
 
     def _path_bytes(self):
         p = self.cfg.get("device_path", "")
@@ -133,15 +134,33 @@ class ControlPuerta:
             except Exception:
                 pass
 
+    def cerrar_al_salir(self):
+        """
+        Llamar antes de cerrar el sistema. Si la puerta está abierta corta la espera para que
+        el ciclo la cierre ya, y manda un cierre más por las dudas. Sin esto el hilo moría
+        con el programa y el relé quedaba abierto.
+        """
+        self._saliendo.set()
+        tomado = self._lock.acquire(timeout=3)
+        try:
+            self.cerrar()
+        except Exception as e:
+            print(f"[PUERTA] Error al cerrar al salir: {e}")
+        finally:
+            if tomado:
+                self._lock.release()
+
     def abrir(self, segundos=None):
         """Abre la puerta y la cierra automáticamente. Reintenta el cierre si falla."""
         t = segundos or self.cfg.get("tiempo_apertura", TIEMPO_APERTURA)
 
         def _ciclo():
             with self._lock:
+                if self._saliendo.is_set():
+                    return
                 if self.cfg.get("simulacion") or not HID_AVAILABLE:
                     print(f"[PUERTA SIMULADA] Abierta {t}s")
-                    time.sleep(t)
+                    self._saliendo.wait(t)
                     print("[PUERTA SIMULADA] Cerrada")
                     return
                 conn = self._conectar()
@@ -149,7 +168,7 @@ class ControlPuerta:
                     return
                 try:
                     conn.send_feature_report(CMD_ABRIR)
-                    time.sleep(t)
+                    self._saliendo.wait(t)
                     # Reintenta el cierre hasta 3 veces para evitar que quede abierta
                     for intento in range(3):
                         try:

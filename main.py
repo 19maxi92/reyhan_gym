@@ -121,6 +121,7 @@ def main():
 
     # Cerrar todo si se cierra el admin
     def on_cerrar():
+        puerta.cerrar_al_salir()  # que el relé no quede abierto
         root.quit()
         root.destroy()
 

@@ -10,13 +10,15 @@ Uso interno. Se actualiza con cada cambio relevante (lo más nuevo arriba).
 
 ## 📍 DÓNDE ESTAMOS PARADOS (al 30/12/2026)
 
-- **Código:** todo mergeado en `main` (PRs #1 a #11), sin PRs abiertos. Último cambio de código: 20/10.
+- **Código:** en `main` está todo hasta el 20/10 (PRs #1 a #11). Los arreglos del 30/12 están en la rama
+  `claude/stoic-sagan-fkm5b3`, **falta PR y merge a `main`**.
 - **Entrega:** falta confirmar si el `.exe` del gym ya se rearmó con los cambios de octubre
-  (vencimiento en pantalla, logo fijo, notas visibles).
+  (vencimiento en pantalla, logo fijo, notas visibles). Los del 30/12 necesitan rearmarlo sí o sí.
+- **Datos:** el gym tiene su base cargada y en uso; Maxi no tiene copia. Todo cambio tiene que andar
+  sobre la base de ellos sin recrearla ni pedir que recarguen nada.
 - **Funciona:** socios, pagos, planes, pantalla del DNI, puerta HID, notas, backup, CSV.
-- **No existe todavía:** monto cobrado en los pagos, historial de accesos, borrar/corregir un pago,
-  tests automáticos.
-- **Sigue:** resolver los pendientes de la auditoría (sección "Pendientes"), empezando por los 🔴.
+- **No existe todavía:** monto cobrado en los pagos, historial de accesos, tests automáticos.
+- **Sigue:** probar los arreglos en el gym (con el relé real) y después los 🟡 de "Pendientes".
 
 ---
 
@@ -111,6 +113,24 @@ calculada por mes exacto), `planes`.
 ---
 
 ## Historial de cambios
+
+### 2026-12-30 — Arreglo de los 5 errores importantes de la auditoría
+rama `claude/stoic-sagan-fkm5b3`
+- **Plan vacío en la ficha:** ahora abre con el plan del socio. Si es un plan desactivado aparece como
+  "— inactivo" y se conserva al guardar. En altas viene elegido el primero.
+- **Cambio de DNI:** se guarda. Si el DNI ya es de otro (activo o de baja) avisa de quién y no guarda.
+- **DNI borrado al que sigue:** al tipear el primer número se va el cartel anterior y arranca limpio.
+- **Pagos mal cargados:** botón **🧾 Ver / borrar pagos** en la ficha y en la ventana de cobro. Antes de
+  borrar dice con qué vencimiento queda el socio. Para corregir: borrar y cargar de nuevo. La fecha
+  de pago se puede adelantar hasta 60 días (`MAX_DIAS_ADELANTO`); más que eso se rechaza.
+- **Puerta al salir:** al cerrar el panel se corta la espera y se cierra el relé (`cerrar_al_salir()`).
+- **Archivos:** `db/database.py`, `core/puerta.py`, `main.py`, `ui/panel_admin.py`, `ui/ventana_acceso.py`.
+- **Base:** no cambian las tablas. Se probó abriendo una base creada con la versión de mayo
+  (120 socios, 240 pagos): quedan todos los datos iguales.
+- **Probado** (Linux + Xvfb, relé simulado): 19 comprobaciones, todas OK.
+  **No probado:** Windows, el `.exe`, el relé real, dos monitores.
+- **Ojo:** los pagos con fecha disparatada que ya estén en la base del gym siguen ahí: hay que borrarlos
+  a mano. Si la PC se apaga de golpe con la puerta abierta, el relé recién se cierra al volver a iniciar.
 
 ### 2026-12-30 — Auditoría general (sin cambios de código)
 rama `claude/stoic-sagan-fkm5b3`
@@ -218,19 +238,7 @@ rama `claude/youthful-mendel-ngjxmr`
 
 Salieron de la auditoría del 30/12/2026. "Reproducido" = se vio fallar; "leído" = se deduce del código.
 
-**🔴 Afectan el uso diario**
-1. **La ficha del socio abre con el plan vacío** (reproducido). Al guardar dice "Plan requerido" y hay que
-   volver a elegirlo; en un alta también. Causa: `var_plan` en `_form_socio` es local y Python la descarta
-   al terminar la función. Al arreglarlo, resolver junto el caso de plan desactivado: hoy no está en
-   la lista y el código caería en el primer plan.
-2. **Cambiar el DNI en la ficha no se guarda**, pero dice "Socio actualizado" (reproducido).
-   `editar_socio()` no recibe el DNI.
-3. **La pantalla le borra el DNI al que sigue** (reproducido). Si empieza a tipear con el cartel anterior
-   todavía visible (5,5 s, o 9 s con nota), al vencer el tiempo se limpia el campo.
-4. **Un pago mal cargado no se puede borrar ni corregir** (leído), y se acepta cualquier fecha: un pago
-   con año 2062 da acceso hasta 2062 (reproducido).
-5. **Si se cierra el panel con la puerta abierta, el relé puede quedar abierto** (leído, falta probar con
-   el relé) hasta volver a iniciar. `on_cerrar()` no llama a `puerta.cerrar()`.
+**🔴 Afectan el uso diario:** los 5 (1 a 5) se arreglaron el 30/12, ver Historial.
 
 **🟡 Confunden o molestan**
 6. La columna "Vence" (Socios, Pagos y CSV) usa el último pago cargado y no el vencimiento más lejano:
@@ -244,6 +252,7 @@ Salieron de la auditoría del 30/12/2026. "Reproducido" = se vio fallar; "leído
     notebook: si se rompe, se pierde todo.
 11. Fecha de nacimiento sin ceros (`1990-3-5`) se acepta, pero no sale en cumpleaños (reproducido).
 12. Al reactivar un socio, la nota nueva hereda el 👁/🔒 de la anterior (reproducido).
+13. En el campo DNI de la pantalla externa entran letras (`_on_key` solo frena números, Enter y borrar).
 
 **⚪ Limpieza**
 - README desactualizado en la parte de la puerta (habla de COM/pyserial; hoy es HID por VID+PID).
