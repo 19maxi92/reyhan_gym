@@ -581,8 +581,12 @@ class PanelAdmin(tk.Frame):
         win.resizable(False, False)
         win.grab_set()
 
-        planes       = db.get_planes()
-        plan_nombres = [f"{p['nombre']}  (${p['precio']:.0f})" for p in planes]
+        # Si el socio tiene un plan desactivado se suma a la lista, para no cambiárselo al guardar
+        plan_actual  = socio.get("plan_id") if socio else None
+        planes       = [p for p in db.get_planes(solo_activos=False)
+                        if p["activo"] or p["id"] == plan_actual]
+        plan_nombres = [f"{p['nombre']}  (${p['precio']:.0f})" + ("" if p["activo"] else "  — inactivo")
+                        for p in planes]
         plan_ids     = [p["id"] for p in planes]
         campos       = {}
 
@@ -613,11 +617,13 @@ class PanelAdmin(tk.Frame):
         tk.Label(fp, text="Plan *", fg=T("TEXT"), bg=T("BG"),
                  font=FONT_SMALL, anchor="w", width=16).grid(row=0, column=0, sticky="w", padx=(0,10))
         var_plan = tk.StringVar()
+        win._var_plan = var_plan  # sin esta referencia Python la descarta y el combo queda vacío
         combo = ttk.Combobox(fp, textvariable=var_plan,
                              values=plan_nombres, state="readonly", width=30)
-        if socio and socio.get("plan_id"):
-            idx = next((i for i, pid in enumerate(plan_ids) if pid == socio["plan_id"]), 0)
-            combo.current(idx)
+        if socio:
+            # Si el plan ya no existe queda vacío y se pide elegir uno
+            if plan_actual in plan_ids:
+                combo.current(plan_ids.index(plan_actual))
         elif plan_nombres:
             combo.current(0)
         combo.grid(row=0, column=1, sticky="ew")
@@ -677,16 +683,19 @@ class PanelAdmin(tk.Frame):
                     "El email no tiene un formato válido.", parent=win)
                 return
             obs  = campos["observaciones"].get().strip() or None
+            fecha_pago = None
             if not socio and var_pago_ya.get():
-                try:
-                    datetime.strptime(var_fecha_pago.get(), "%Y-%m-%d")
-                except ValueError:
-                    messagebox.showerror("Fecha de pago inválida",
-                        "La fecha de pago debe ser AAAA-MM-DD (ej: 2026-04-23).", parent=win)
+                fecha_pago, error = db.validar_fecha_pago(var_fecha_pago.get())
+                if error:
+                    messagebox.showerror("Fecha de pago inválida", error, parent=win)
                     return
             if socio:
-                db.editar_socio(socio["id"], nombre, apellido, celular, plan_id, fn, mail, obs)
-                messagebox.showinfo("Guardado", "Socio actualizado.", parent=win)
+                ok, msg = db.editar_socio(socio["id"], dni, nombre, apellido, celular,
+                                          plan_id, fn, mail, obs)
+                if not ok:
+                    messagebox.showerror("No se guardó", msg, parent=win)
+                    return
+                messagebox.showinfo("Guardado", msg, parent=win)
             else:
                 ok, msg = db.alta_socio(dni, nombre, apellido, celular, plan_id, fn, mail, obs)
                 if not ok:
@@ -702,7 +711,7 @@ class PanelAdmin(tk.Frame):
                         db.reactivar_socio(inactivo["id"], nombre, apellido, celular,
                                            plan_id, fn, mail, obs)
                         if var_pago_ya.get():
-                            vence = db.registrar_pago(inactivo["id"], var_fecha_pago.get() or None)
+                            vence = db.registrar_pago(inactivo["id"], fecha_pago)
                             messagebox.showinfo("Reactivado",
                                 f"Socio reactivado correctamente.\nVence: {vence}", parent=win)
                         else:
@@ -715,7 +724,7 @@ class PanelAdmin(tk.Frame):
                     if var_pago_ya.get():
                         nuevo = db.get_socio_por_dni(dni)
                         if nuevo:
-                            vence = db.registrar_pago(nuevo["id"], var_fecha_pago.get() or None)
+                            vence = db.registrar_pago(nuevo["id"], fecha_pago)
                             msg += f"\nPago registrado — vence: {vence}"
                     messagebox.showinfo("Guardado", msg, parent=win)
             win.destroy()
@@ -730,13 +739,27 @@ class PanelAdmin(tk.Frame):
 
         # Historial de pagos
         if socio:
-            pagos = db.get_pagos_socio(socio["id"])
             tk.Label(win, text="Últimos pagos", font=FONT_BOLD,
                      fg=T("ACENTO"), bg=T("BG")).pack(pady=(10, 2))
-            for p in pagos[:4]:
-                tk.Label(win,
-                    text=f"  Pago: {p['fecha_pago']}  |  Vence: {p['fecha_vencimiento']}  |  {p['meses']} mes(es)",
-                    fg=T("TEXT_DIM"), bg=T("BG"), font=FONT_SMALL).pack(anchor="w", padx=20)
+            f_pagos = tk.Frame(win, bg=T("BG"))
+            f_pagos.pack(fill="x", padx=20)
+
+            def mostrar_ultimos_pagos():
+                for w in f_pagos.winfo_children():
+                    w.destroy()
+                pagos = db.get_pagos_socio(socio["id"])
+                for p in pagos[:4]:
+                    tk.Label(f_pagos,
+                        text=f"  Pago: {p['fecha_pago']}  |  Vence: {p['fecha_vencimiento']}  |  {p['meses']} mes(es)",
+                        fg=T("TEXT_DIM"), bg=T("BG"), font=FONT_SMALL).pack(anchor="w")
+                if not pagos:
+                    tk.Label(f_pagos, text="  Sin pagos registrados.",
+                             fg=T("TEXT_DIM"), bg=T("BG"), font=FONT_SMALL).pack(anchor="w")
+
+            mostrar_ultimos_pagos()
+            boton(win, "🧾 Ver / borrar pagos",
+                  lambda: self._ventana_pagos(socio, win, mostrar_ultimos_pagos),
+                  color=T("BTN_CANCEL"), fg=T("BTN_CANCEL_FG")).pack(pady=(6, 0))
 
         fb = tk.Frame(win, bg=T("BG"))
         fb.pack(pady=14, padx=20, fill="x")
@@ -748,6 +771,63 @@ class PanelAdmin(tk.Frame):
               color=T("BTN_CANCEL"), fg=T("BTN_CANCEL_FG")).pack(side="right", padx=4)
 
     # ══════════════════════════════════════════════════════════════════════════
+    def _ventana_pagos(self, socio, padre, al_cambiar=None):
+        """Todos los pagos del socio, con opción de borrar uno mal cargado."""
+        win = tk.Toplevel(padre)
+        win.title(f"Pagos — {socio['apellido']}, {socio['nombre']}")
+        win.configure(bg=T("BG"))
+        win.resizable(False, False)
+        win.transient(padre)
+        win.grab_set()
+
+        def cerrar():
+            win.destroy()
+            if padre.winfo_exists():
+                padre.grab_set()  # la ventana de atrás vuelve a ser la activa
+
+        win.protocol("WM_DELETE_WINDOW", cerrar)
+
+        tk.Label(win, text=f"🧾 {socio['apellido']}, {socio['nombre']}",
+                 font=FONT_BOLD, fg=T("ACENTO"), bg=T("BG")).pack(anchor="w", padx=16, pady=(14, 2))
+        tk.Label(win, text="Si un pago está mal, borralo y cargalo de nuevo desde Pagos.",
+                 fg=T("TEXT_DIM"), bg=T("BG"), font=FONT_SMALL).pack(anchor="w", padx=16)
+        ft, tree = self._tabla(win, ("Fecha de pago", "Vence", "Meses"))
+        tree.configure(height=8)
+        ft.pack(fill="both", expand=True, padx=16, pady=8)
+
+        def cargar():
+            tree.delete(*tree.get_children())
+            for p in db.get_pagos_socio(socio["id"]):
+                tree.insert("", "end", iid=p["id"],
+                            values=(p["fecha_pago"], p["fecha_vencimiento"], p["meses"]))
+
+        def borrar():
+            sel = tree.selection()
+            if not sel:
+                messagebox.showinfo("Pagos", "Seleccioná un pago de la lista primero.", parent=win)
+                return
+            fecha, vence, _meses = tree.item(sel[0])["values"]
+            quedan = [p["fecha_vencimiento"] for p in db.get_pagos_socio(socio["id"])
+                      if p["id"] != int(sel[0])]
+            queda = f"La cuota va a quedar con vencimiento {max(quedan)}." if quedan \
+                else "El socio va a quedar sin pagos (cuota vencida)."
+            if not messagebox.askyesno("Borrar pago",
+                    f"¿Borrar el pago del {fecha} (vence {vence})?\n\n{queda}\n"
+                    "No se puede deshacer.", parent=win):
+                return
+            db.borrar_pago(int(sel[0]))
+            cargar()
+            self._refrescar_listas()
+            if al_cambiar:
+                al_cambiar()
+
+        fb = tk.Frame(win, bg=T("BG"))
+        fb.pack(fill="x", padx=16, pady=(0, 14))
+        boton(fb, "🗑 Borrar pago", borrar, color=ERROR, fg="white").pack(side="left")
+        boton(fb, "Cerrar", cerrar,
+              color=T("BTN_CANCEL"), fg=T("BTN_CANCEL_FG")).pack(side="right")
+        cargar()
+
     def _exportar_csv(self):
         import csv
         from tkinter import filedialog
@@ -875,22 +955,20 @@ class PanelAdmin(tk.Frame):
         preview()
 
         def confirmar():
-            try:
-                datetime.strptime(var_fecha.get(), "%Y-%m-%d")
-            except ValueError:
-                messagebox.showerror("Fecha inválida",
-                    "Usá el formato AAAA-MM-DD (ej: 2026-04-23).", parent=win)
+            fecha, error = db.validar_fecha_pago(var_fecha.get())
+            if error:
+                messagebox.showerror("Fecha inválida", error, parent=win)
                 return
             try:
                 meses = int(var_meses.get())
-            except (ValueError, TypeError):
+            except (ValueError, TypeError, tk.TclError):
                 messagebox.showerror("Meses inválido", "Cantidad de meses debe ser un número.", parent=win)
                 return
             if not 1 <= meses <= 12:
                 messagebox.showerror("Meses inválido", "La cantidad de meses debe ser entre 1 y 12.", parent=win)
                 return
             try:
-                vence = db.registrar_pago(socio["id"], var_fecha.get(), meses)
+                vence = db.registrar_pago(socio["id"], fecha, meses)
                 messagebox.showinfo("Listo", f"Pago registrado.\nVence: {vence}", parent=win)
                 win.destroy()
                 self._actualizar_lista_pagos()
@@ -900,6 +978,8 @@ class PanelAdmin(tk.Frame):
         fb = tk.Frame(win, bg=T("BG"))
         fb.pack(pady=14, padx=20, fill="x")
         boton(fb, "✅ Confirmar Pago", confirmar).pack(side="left", padx=4)
+        boton(fb, "🧾 Ver / borrar pagos", lambda: self._ventana_pagos(socio, win),
+              color=T("BTN_CANCEL"), fg=T("BTN_CANCEL_FG")).pack(side="left", padx=4)
         boton(fb, "Cancelar", win.destroy,
               color=T("BTN_CANCEL"), fg=T("BTN_CANCEL_FG")).pack(side="right", padx=4)
 

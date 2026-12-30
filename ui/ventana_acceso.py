@@ -72,6 +72,7 @@ class VentanaAcceso(tk.Toplevel):
         super().__init__(master)
         self.master = master
         self._timer = None
+        self._mostrando_cartel = False
 
         # ── Configuración de ventana ──────────────────────────────────────────
         self.overrideredirect(True)          # sin bordes
@@ -204,6 +205,7 @@ class VentanaAcceso(tk.Toplevel):
     def _estado_espera(self):
         """Limpia todo y queda esperando DNI."""
         self._cancelar_timer()
+        self._mostrando_cartel = False
         self.var_dni.set("")
         self.lbl_instruccion.config(text="Ingresá tu DNI", fg="#aaaaaa")
         self.lbl_icono.config(text="", fg=COLOR_FONDO)
@@ -286,6 +288,10 @@ class VentanaAcceso(tk.Toplevel):
             self.var_dni.set(actual[:-1])
             return "break"
         elif event.char and event.char.isdigit():
+            # El que sigue ya empezó a tipear: sacar el cartel anterior ahora, así
+            # el timer no le borra el DNI por la mitad
+            if self._mostrando_cartel:
+                self._estado_espera()
             actual = self.var_dni.get()
             if len(actual) < 10:  # DNI máximo 8 dígitos + margen
                 self.var_dni.set(actual + event.char)
@@ -319,6 +325,7 @@ class VentanaAcceso(tk.Toplevel):
 
     def _volver_en(self, ms):
         self._cancelar_timer()
+        self._mostrando_cartel = True
         self._timer = self.after(ms, self._estado_espera)
 
     def _cancelar_timer(self):

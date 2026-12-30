@@ -8,6 +8,20 @@ Uso interno. Se actualiza con cada cambio relevante (lo más nuevo arriba).
 
 ---
 
+## 📍 DÓNDE ESTAMOS PARADOS (al 30/12/2026)
+
+- **Código:** en `main` está todo hasta el 20/10 (PRs #1 a #11). Los arreglos del 30/12 están en la rama
+  `claude/stoic-sagan-fkm5b3`, **falta PR y merge a `main`**.
+- **Entrega:** falta confirmar si el `.exe` del gym ya se rearmó con los cambios de octubre
+  (vencimiento en pantalla, logo fijo, notas visibles). Los del 30/12 necesitan rearmarlo sí o sí.
+- **Datos:** el gym tiene su base cargada y en uso; Maxi no tiene copia. Todo cambio tiene que andar
+  sobre la base de ellos sin recrearla ni pedir que recarguen nada.
+- **Funciona:** socios, pagos, planes, pantalla del DNI, puerta HID, notas, backup, CSV.
+- **No existe todavía:** monto cobrado en los pagos, historial de accesos, tests automáticos.
+- **Sigue:** probar los arreglos en el gym (con el relé real) y después los 🟡 de "Pendientes".
+
+---
+
 ## ✅ CHECKLIST ANTES DE CODEAR (cuando Maxi dice "leé la bitácora")
 
 **1. Ramas y `main`**
@@ -99,6 +113,33 @@ calculada por mes exacto), `planes`.
 ---
 
 ## Historial de cambios
+
+### 2026-12-30 — Arreglo de los 5 errores importantes de la auditoría
+rama `claude/stoic-sagan-fkm5b3`
+- **Plan vacío en la ficha:** ahora abre con el plan del socio. Si es un plan desactivado aparece como
+  "— inactivo" y se conserva al guardar. En altas viene elegido el primero.
+- **Cambio de DNI:** se guarda. Si el DNI ya es de otro (activo o de baja) avisa de quién y no guarda.
+- **DNI borrado al que sigue:** al tipear el primer número se va el cartel anterior y arranca limpio.
+- **Pagos mal cargados:** botón **🧾 Ver / borrar pagos** en la ficha y en la ventana de cobro. Antes de
+  borrar dice con qué vencimiento queda el socio. Para corregir: borrar y cargar de nuevo. La fecha
+  de pago se puede adelantar hasta 60 días (`MAX_DIAS_ADELANTO`); más que eso se rechaza.
+- **Puerta al salir:** al cerrar el panel se corta la espera y se cierra el relé (`cerrar_al_salir()`).
+- **Archivos:** `db/database.py`, `core/puerta.py`, `main.py`, `ui/panel_admin.py`, `ui/ventana_acceso.py`.
+- **Base:** no cambian las tablas. Se probó abriendo una base creada con la versión de mayo
+  (120 socios, 240 pagos): quedan todos los datos iguales.
+- **Probado** (Linux + Xvfb, relé simulado): 19 comprobaciones, todas OK.
+  **No probado:** Windows, el `.exe`, el relé real, dos monitores.
+- **Ojo:** los pagos con fecha disparatada que ya estén en la base del gym siguen ahí: hay que borrarlos
+  a mano. Si la PC se apaga de golpe con la puerta abierta, el relé recién se cierra al volver a iniciar.
+
+### 2026-12-30 — Auditoría general (sin cambios de código)
+rama `claude/stoic-sagan-fkm5b3`
+- **Pedido de Maxi:** poner al día la bitácora y revisar si venimos trabajando bien.
+- Se leyó todo el código y se reprodujeron los errores en una copia temporal. Resultado en "Pendientes".
+- **Archivos:** `BITACORA.md`.
+- **Probado** (Linux + Xvfb, Python 3.12, base de prueba): lo marcado "reproducido" en Pendientes.
+  Con 400 socios la lista se refresca en 0,2 s: no hay problema de velocidad.
+  **No probado:** Windows, el `.exe`, el relé real, dos monitores.
 
 ### 2026-10-20 — La nota del socio se ve en la pantalla del DNI
 rama `claude/youthful-mendel-ngjxmr` (rehecha desde `main` después de los PRs #9 y #10)
@@ -195,7 +236,32 @@ rama `claude/youthful-mendel-ngjxmr`
 
 ## Pendientes / ideas
 
+Salieron de la auditoría del 30/12/2026. "Reproducido" = se vio fallar; "leído" = se deduce del código.
+
+**🔴 Afectan el uso diario:** los 5 (1 a 5) se arreglaron el 30/12, ver Historial.
+
+**🟡 Confunden o molestan**
+6. La columna "Vence" (Socios, Pagos y CSV) usa el último pago cargado y no el vencimiento más lejano:
+   puede mostrar una fecha distinta a la que ve el socio (reproducido).
+7. Cuando la pantalla del DNI vuelve a espera le saca el foco al panel: si están escribiendo, lo que
+   sigue va al campo DNI (reproducido).
+8. "Verificar conexión" prueba solo el path viejo, no VID+PID: puede dar error con la puerta andando
+   (reproducido con relé simulado).
+9. "Probar pantalla → Socio al día" **abre la puerta de verdad** (reproducido) y el texto no lo avisa.
+10. Si falla el backup automático al arrancar, no avisa (leído). Además queda en el mismo disco de la
+    notebook: si se rompe, se pierde todo.
+11. Fecha de nacimiento sin ceros (`1990-3-5`) se acepta, pero no sale en cumpleaños (reproducido).
+12. Al reactivar un socio, la nota nueva hereda el 👁/🔒 de la anterior (reproducido).
+13. En el campo DNI de la pantalla externa entran letras (`_on_key` solo frena números, Enter y borrar).
+
+**⚪ Limpieza**
 - README desactualizado en la parte de la puerta (habla de COM/pyserial; hoy es HID por VID+PID).
+- `relay_test.py` es para relés COM: no sirve para el relé HID actual.
+- `_simular_cartel` está definida dos veces en `ui/panel_admin.py` (la primera está vacía).
+
+**❓ A definir con el cliente**
+- Renovar antes de tiempo hace perder días: vence el 10/01, paga el 30/12 → queda al 30/01 y no al 10/02.
+  ¿Se cuenta desde el día de pago o desde el vencimiento?
 
 ---
 
